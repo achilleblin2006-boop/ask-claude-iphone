@@ -35,6 +35,11 @@ import WireKit
     /// La mémoire de Claude (outil memory), hors du dossier partagé avec Fichiers.
     static let memory = MemoryStore(base: URL.applicationSupportDirectory.appending(path: "memories"))
     var keepRecordings: Bool { Self.defaults.bool(forKey: "keepRecordings") }
+    /// nil : actions coupées ; liste (éventuellement vide) : rappels, calendrier, Plans, appel, SMS, plus ces raccourcis.
+    var actionShortcuts: [String]? {
+        guard (Self.defaults.object(forKey: "actions") as? Bool) ?? true else { return nil }
+        return DeviceAction.names(DeviceAction.lines(Self.defaults.string(forKey: "shortcuts") ?? ""))
+    }
 
     init() {
         recorder.onStop = { [weak self] text in self?.add(text) }
@@ -176,6 +181,8 @@ import WireKit
         do {
             reply = try await Claude.ask(question, key: key, model: model, maxTokens: maxTokens,
                                          memory: memoryOn ? Self.memory : nil,
+                                         shortcuts: actionShortcuts,
+                                         execute: { await PhoneActions.perform($0) },
                                          onText: { [weak self] text in await self?.showEarly(text, session) })
         } catch let f as Claude.Failure {
             add("Question \(id) : \(f.reason).")
@@ -183,7 +190,7 @@ import WireKit
             return
         }
         let tReply = clock.now
-        if !reply.trace.isEmpty { add("Question \(id) : mémoire : \(reply.trace.joined(separator: ", ")).") }
+        if !reply.trace.isEmpty { add("Question \(id) : outils : \(reply.trace.joined(separator: ", ")).") }
         let pages = ScreenText.answerPages(reply.text)
         guard !pages.isEmpty else {
             try await status(Listen.error("réponse vide"), session)

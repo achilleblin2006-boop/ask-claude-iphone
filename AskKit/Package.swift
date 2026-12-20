@@ -21,6 +21,7 @@ let package = Package(
         .target(name: "AskProto", dependencies: ["WireKit"], resources: [.copy("fold.txt")]),
         .testTarget(name: "WireKitTests", dependencies: ["WireKit"], resources: [.copy("vectors.json")]),
         .testTarget(name: "AskProtoTests", dependencies: ["AskProto", "WireKit"],
-                    resources: [.copy("vectors.txt"), .copy("pages.json"), .copy("memory-cases.json")]),
+                    resources: [.copy("vectors.txt"), .copy("pages.json"), .copy("memory-cases.json"),
+                                .copy("action-cases.json")]),
     ]
 )

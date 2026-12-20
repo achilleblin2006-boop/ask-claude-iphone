@@ -29,6 +29,10 @@ targets:
         NSBluetoothAlwaysUsageDescription: Ask Claude échange avec l'appli Ask Claude de ta montre CMF.
         NSMicrophoneUsageDescription: Ask Claude enregistre ta question quand tu appuies sur la couronne de la montre.
         NSSpeechRecognitionUsageDescription: Ask Claude transforme ta question en texte pour l'envoyer à Claude.
+        NSRemindersUsageDescription: Ask Claude crée un rappel quand tu le demandes depuis la montre.
+        NSRemindersFullAccessUsageDescription: Ask Claude crée un rappel quand tu le demandes depuis la montre.
+        NSCalendarsUsageDescription: Ask Claude ajoute un rendez-vous à ton calendrier quand tu le demandes depuis la montre.
+        NSCalendarsWriteOnlyAccessUsageDescription: Ask Claude ajoute un rendez-vous à ton calendrier quand tu le demandes depuis la montre.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
@@ -36,7 +40,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.askclaude.watch
         PRODUCT_NAME: AskClaude
-        MARKETING_VERSION: "0.8"
+        MARKETING_VERSION: "0.9"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"

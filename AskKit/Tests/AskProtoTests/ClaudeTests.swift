@@ -161,6 +161,24 @@ func tempStore() -> MemoryStore {
     #expect(long.hasSuffix(":\n" + String(repeating: "é", count: 3000) + "…"))
 }
 
+@Test func loopReminderWaitsBeforeAnswer() async throws {
+    let fake = FakeAPI([
+        turn("tool_use", #"{"type":"tool_use","id":"t1","name":"create_reminder","input":{"title":"Appeler Paul"}}"#),
+        turn("end_turn", textBlock("C'est noté.")),
+    ])
+    let r = try await Claude.converse("Rappelle-moi d'appeler Paul", model: "m", maxTokens: 1024, memory: nil,
+                                      shortcuts: [], onText: { await fake.early($0) }, send: fake.send)
+    #expect(r == Claude.Reply(text: "C'est noté.", trace: ["create_reminder Appeler Paul"]))
+    #expect(await fake.texts == [])
+    let b = decoded(await fake.sent)
+    #expect((b[1]["messages"] as! [[String: Any]]).count >= 3)
+    let result = ((b[1]["messages"] as! [[String: Any]])[2]["content"] as! [[String: Any]])[0]
+    #expect(result["content"] as? String == "Rappel créé : Appeler Paul")
+    let names = (b[0]["tools"] as! [[String: Any]]).compactMap { $0["name"] as? String }
+    #expect(names.contains("create_reminder") && !names.contains("run_shortcut"))
+    #expect((b[0]["system"] as! String).hasSuffix(DeviceAction.hint([])))
+}
+
 @Test func indexInSystem() async throws {
     let store = tempStore()
     let fake = FakeAPI([turn("end_turn", textBlock("Ok.")), turn("end_turn", textBlock("Ok."))])

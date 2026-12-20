@@ -58,11 +58,21 @@ public enum Claude {
             + "question) :\n" + text
     }
 
-    /// Le corps de requête, sans les messages.
-    static func body(model: String, maxTokens: Int, now: Date, memory: MemoryStore?) -> [String: Any] {
-        var b: [String: Any] = ["model": model, "max_tokens": maxTokens,
-                                "system": system(now: now) + (memory.map { memoryHint + indexPart($0.index()) } ?? "")]
-        if memory != nil { b["tools"] = [memoryTool] }
+    /// Le corps de requête, sans les messages. `shortcuts` nil : pas d'outils d'action ; `[]` : outils système sans raccourci.
+    static func body(model: String, maxTokens: Int, now: Date, memory: MemoryStore?,
+                     shortcuts: [String]? = nil) -> [String: Any] {
+        var extra = ""
+        var tools: [[String: Any]] = []
+        if let memory {
+            extra += memoryHint + indexPart(memory.index())
+            tools.append(memoryTool)
+        }
+        if let shortcuts {
+            extra += DeviceAction.hint(shortcuts)
+            tools += DeviceAction.definitions(shortcuts: shortcuts)
+        }
+        var b: [String: Any] = ["model": model, "max_tokens": maxTokens, "system": system(now: now) + extra]
+        if !tools.isEmpty { b["tools"] = tools }
         return b
     }
 
@@ -116,18 +126,23 @@ public enum Claude {
     }
 
     public static func ask(_ question: String, key: String, model: String, maxTokens: Int, memory: MemoryStore? = nil,
+                           shortcuts: [String]? = nil,
+                           execute: (@Sendable (DeviceAction) async -> (String, Bool))? = nil,
                            onText: (@Sendable (String) async -> Void)? = nil) async throws -> Reply {
-        try await converse(question, model: model, maxTokens: maxTokens, memory: memory, onText: onText,
-                           send: http(key: key))
+        try await converse(question, model: model, maxTokens: maxTokens, memory: memory, shortcuts: shortcuts,
+                           execute: execute, onText: onText, send: http(key: key))
     }
 
-    /// La boucle de `ask_claude` (Python) : avec `memory`, l'outil memory (tool_use / tool_result). Quand une étape
-    /// apporte du texte et ne fait plus qu'écrire en mémoire (aucun « view »), `onText` reçoit ce texte tout de suite :
-    /// la montre n'attend pas l'écriture.
+    /// La boucle de `ask_claude` (Python). `memory` : outil memory. `shortcuts` nil : pas d'actions ; `[]` : actions
+    /// sans raccourci. Quand une étape n'est plus que des écritures mémoire (aucun « view », aucune action), `onText`
+    /// reçoit le texte tout de suite.
     public static func converse(_ question: String, model: String, maxTokens: Int, memory: MemoryStore?,
+                                shortcuts: [String]? = nil,
+                                execute: (@Sendable (DeviceAction) async -> (String, Bool))? = nil,
                                 now: Date = .now, maxRounds: Int = 8, onText: (@Sendable (String) async -> Void)? = nil,
                                 send: Send) async throws -> Reply {
-        let base = body(model: model, maxTokens: maxTokens, now: now, memory: memory)
+        let base = body(model: model, maxTokens: maxTokens, now: now, memory: memory, shortcuts: shortcuts)
+        let enabled = memory != nil || shortcuts != nil
         var messages: [[String: Any]] = [["role": "user", "content": question]]
         var said = "", early = false, trace: [String] = []
         for _ in 0..<maxRounds {
@@ -147,17 +162,32 @@ public enum Claude {
             let t = text(of: content)
             if !t.isEmpty { said = t }
             let uses = content.filter { $0["type"] as? String == "tool_use" }
-            guard let memory, json["stop_reason"] as? String == "tool_use", !uses.isEmpty else { break }
-            if !said.isEmpty, !early, uses.allSatisfy({ ($0["input"] as? [String: Any])?["command"] as? String != "view" }) {
+            guard enabled, json["stop_reason"] as? String == "tool_use", !uses.isEmpty else { break }
+            let writes = uses.allSatisfy {
+                $0["name"] as? String == "memory" && ($0["input"] as? [String: Any])?["command"] as? String != "view"
+            }
+            if !said.isEmpty, !early, writes {
                 early = true
                 await onText?(said)
             }
             var results: [[String: Any]] = []
             for u in uses {
                 let cmd = u["input"] as? [String: Any] ?? [:]
-                let (out, err) = u["name"] as? String == "memory" ? memory.run(cmd) : (text: "Error: unknown tool", isError: true)
-                let target = (cmd["path"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (cmd["old_path"] as? String ?? "")
-                trace.append("\(memory.show(cmd["command"])) \(target)" + (err ? " (erreur)" : ""))
+                let name = u["name"] as? String ?? ""
+                let out: String
+                let err: Bool
+                let line: String
+                if name == "memory", let memory {
+                    (out, err) = memory.run(cmd)
+                    let target = (cmd["path"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (cmd["old_path"] as? String ?? "")
+                    line = "\(memory.show(cmd["command"])) \(target)" + (err ? " (erreur)" : "")
+                } else if let shortcuts {
+                    (out, err) = await DeviceAction.run(name: name, input: cmd, shortcuts: shortcuts, execute: execute)
+                    line = DeviceAction.trace(name: name, input: cmd, isError: err)
+                } else {
+                    (out, err, line) = ("Error: unknown tool", true, "unknown")
+                }
+                trace.append(line)
                 var r: [String: Any] = ["type": "tool_result", "tool_use_id": u["id"] ?? NSNull(), "content": out]
                 if err { r["is_error"] = true }
                 results.append(r)

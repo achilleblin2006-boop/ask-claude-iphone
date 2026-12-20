@@ -7,6 +7,8 @@ struct ContentView: View {
     @AppStorage("model") private var model = Claude.defaultModel
     @AppStorage("answerTokens") private var maxTokens = Claude.defaultMaxTokens
     @AppStorage("memory") private var memoryOn = true
+    @AppStorage("actions") private var actionsOn = true
+    @AppStorage("shortcuts") private var shortcuts = ""
     @AppStorage("keepRecordings") private var keepRecordings = false
     @State private var keyField = ""
 
@@ -57,6 +59,19 @@ struct ContentView: View {
                 } footer: {
                     Text("La clé reste dans le trousseau de l'iPhone ; elle n'est jamais affichée. Avec la mémoire, Claude "
                         + "retient ce qu'il apprend sur toi (1 à 3 s de plus par question). La montre affiche 16 pages au plus.")
+                }
+                Section {
+                    Toggle("Actions sur l'iPhone", isOn: $actionsOn)
+                    TextEditor(text: $shortcuts)
+                        .font(.body.monospaced())
+                        .frame(minHeight: 72)
+                        .disabled(!actionsOn)
+                } header: {
+                    Text("Raccourcis")
+                } footer: {
+                    Text("Un nom de raccourci par ligne, exactement comme dans l'app Raccourcis. Claude ne lance que "
+                        + "ceux-là. Les rappels, le calendrier, Plans, les appels et les SMS marchent sans raccourci. "
+                        + "L'iPhone peut demander une autorisation la première fois.")
                 }
                 Section("Journal") {
                     ForEach(Array(host.lines.enumerated().reversed()), id: \.offset) { _, line in

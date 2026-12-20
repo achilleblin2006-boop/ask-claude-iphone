@@ -1,0 +1,174 @@
+[
+ {
+  "name": "run_shortcut",
+  "input": {
+   "name": "Courses",
+   "input": "lait"
+  },
+  "shortcuts": [
+   "Courses",
+   "Maison"
+  ],
+  "out": "Raccourci « Courses » lancé.",
+  "error": false,
+  "trace": "run_shortcut Courses"
+ },
+ {
+  "name": "run_shortcut",
+  "input": {
+   "name": "courses"
+  },
+  "shortcuts": [
+   "Courses",
+   "Maison"
+  ],
+  "out": "Raccourci « Courses » lancé.",
+  "error": false,
+  "trace": "run_shortcut courses"
+ },
+ {
+  "name": "run_shortcut",
+  "input": {
+   "name": "Secret"
+  },
+  "shortcuts": [
+   "Courses",
+   "Maison"
+  ],
+  "out": "Error: unknown shortcut Secret",
+  "error": true,
+  "trace": "run_shortcut Secret (erreur)"
+ },
+ {
+  "name": "run_shortcut",
+  "input": {},
+  "shortcuts": [
+   "Courses",
+   "Maison"
+  ],
+  "out": "Error: missing shortcut name",
+  "error": true,
+  "trace": "run_shortcut (erreur)"
+ },
+ {
+  "name": "run_shortcut",
+  "input": {
+   "name": "Courses"
+  },
+  "shortcuts": [],
+  "out": "Error: unknown shortcut Courses",
+  "error": true,
+  "trace": "run_shortcut Courses (erreur)"
+ },
+ {
+  "name": "create_reminder",
+  "input": {
+   "title": "Appeler Paul",
+   "due": "2026-12-20T18:00"
+  },
+  "shortcuts": [],
+  "out": "Rappel créé : Appeler Paul",
+  "error": false,
+  "trace": "create_reminder Appeler Paul"
+ },
+ {
+  "name": "create_reminder",
+  "input": {
+   "title": "  "
+  },
+  "shortcuts": [],
+  "out": "Error: missing title",
+  "error": true,
+  "trace": "create_reminder (erreur)"
+ },
+ {
+  "name": "create_event",
+  "input": {
+   "title": "Dentiste",
+   "start": "2026-12-21T09:00"
+  },
+  "shortcuts": [],
+  "out": "Événement créé : Dentiste",
+  "error": false,
+  "trace": "create_event Dentiste"
+ },
+ {
+  "name": "create_event",
+  "input": {
+   "title": "Dentiste"
+  },
+  "shortcuts": [],
+  "out": "Error: missing event start",
+  "error": true,
+  "trace": "create_event Dentiste (erreur)"
+ },
+ {
+  "name": "open_maps",
+  "input": {
+   "query": "gare de Lyon"
+  },
+  "shortcuts": [],
+  "out": "Plans ouvert : gare de Lyon",
+  "error": false,
+  "trace": "open_maps gare de Lyon"
+ },
+ {
+  "name": "open_maps",
+  "input": {
+   "query": ""
+  },
+  "shortcuts": [],
+  "out": "Error: missing query",
+  "error": true,
+  "trace": "open_maps (erreur)"
+ },
+ {
+  "name": "place_call",
+  "input": {
+   "number": "+33 6 12 34 56 78"
+  },
+  "shortcuts": [],
+  "out": "Appel : +33 6 12 34 56 78",
+  "error": false,
+  "trace": "place_call +33 6 12 34 56 78"
+ },
+ {
+  "name": "place_call",
+  "input": {
+   "number": "12"
+  },
+  "shortcuts": [],
+  "out": "Error: invalid number",
+  "error": true,
+  "trace": "place_call 12 (erreur)"
+ },
+ {
+  "name": "draft_message",
+  "input": {
+   "number": "0612345678",
+   "body": "Je suis en retard"
+  },
+  "shortcuts": [],
+  "out": "Message préparé.",
+  "error": false,
+  "trace": "draft_message 0612345678"
+ },
+ {
+  "name": "draft_message",
+  "input": {
+   "body": "Salut"
+  },
+  "shortcuts": [],
+  "out": "Message préparé.",
+  "error": false,
+  "trace": "draft_message"
+ },
+ {
+  "name": "chmod",
+  "input": {},
+  "shortcuts": [],
+  "out": "Error: unknown tool chmod",
+  "error": true,
+  "trace": "chmod (erreur)"
+ }
+]
