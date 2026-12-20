@@ -1,0 +1,22 @@
+# Caractères absents de la police système de la montre (F32M, Watch 3 Pro 1.0.1.77, vu dans l'émulateur le 20/12/2026,
+# docs/phase2/06-glyphes-*.png) et leur remplacement. L'hôte (PC, puis iPhone) l'applique avant de découper en pages.
+# Une ligne : caractère, tabulation, remplacement. Présents (rien à faire) : à â ç é è ê î ï ô ù û ü À Â Ç É È Ê Î Ü
+# « » … ’ ‘ “ ” – ·
+# Absentes aussi : espace insécable U+00A0 (large case vide, docs/fix/01-app.png). Pas de ligne ici : le découpage
+# (paginate, tidy) remplace déjà tous les blancs par des espaces simples et colle la ponctuation à son mot.
+æ	ae
+Æ	AE
+œ	oe
+Œ	OE
+ë	e
+Ë	E
+ÿ	y
+Ÿ	Y
+Ï	I
+Ô	O
+Ù	U
+Û	U
+—	–
+€	EUR
+°	 degrés
+•	-

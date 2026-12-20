@@ -18,14 +18,21 @@ public enum A1 {
 
     /// Le plus long début de `text` qui tient en `maxBytes` octets UTF-8, sans couper un caractère.
     public static func clip(_ text: String, _ maxBytes: Int) -> String {
-        var out = ""
-        var size = 0
-        for ch in text {
-            let n = String(ch).utf8.count
-            if size + n > maxBytes { break }
-            out.append(ch)
-            size += n
+        ScreenText.clip(text, maxBytes)
+    }
+
+    /// Les messages d'une réponse en pages : `B`, les `T`, `E`, numérotés à partir de `seq`.
+    public static func answer(_ pages: [String], seq: inout UInt8) -> [Data] {
+        let n = UInt8(pages.count)
+        var out: [Data] = []
+        seq &+= 1
+        out.append(encode(.begin(seq: seq, n: n))!)
+        for (i, p) in pages.enumerated() {
+            seq &+= 1
+            out.append(encode(.page(seq: seq, i: UInt8(i), text: p))!)
         }
+        seq &+= 1
+        out.append(encode(.end(seq: seq, n: n))!)
         return out
     }
 

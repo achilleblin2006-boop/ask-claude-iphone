@@ -3,26 +3,47 @@ import AVFoundation
 import UIKit
 import WireKit
 
-/// Phase 5 : l'iPhone hôte de l'appli montre. Répond à ses messages comme host/listen_host.py (référence testée dans
-/// l'émulateur) et enregistre la question entre « écoute » et « fin » (PROTOCOL.md, « Écoute »).
+/// L'iPhone hôte de l'appli montre, comme host/listen_host.py (référence testée dans l'émulateur) : écoute entre
+/// « écoute » et « fin » (phase 5), puis transcription, Claude et réponse en pages (phase 6).
 @MainActor final class WatchHost: ObservableObject {
     @Published var active = false
     @Published var watch: String?
     @Published var lines: [String] = []
     @Published var recordings: [URL] = []
+    @Published var hasKey = Keychain.apiKey != nil
 
     private let recorder = Recorder()
+    private let transcriber = Transcriber()
     private var task: Task<Void, Never>?
     private var listen = Listen()
     private var seq: UInt8 = 0
+    private var shown: Shown = .status(Listen.idle)
     private var background = false
     private var player: AVAudioPlayer?
 
+    private enum Shown {
+        case status(String)
+        case answer([String])
+    }
+
     static var folder: URL { URL.documentsDirectory }
+    static let defaults = UserDefaults.standard
+    var model: String { Self.defaults.string(forKey: "model") ?? Claude.defaultModel }
+    var maxTokens: Int { (Self.defaults.object(forKey: "maxTokens") as? Int) ?? 300 }
+    var keepRecordings: Bool { Self.defaults.bool(forKey: "keepRecordings") }
 
     init() {
         recorder.onStop = { [weak self] text in self?.add(text) }
+        let t = transcriber
+        recorder.onBuffer = { t.append($0) }
         refresh()
+    }
+
+    func saveKey(_ key: String) {
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        add(Keychain.setApiKey(k.isEmpty ? nil : k) ? (k.isEmpty ? "Clé API effacée." : "Clé API enregistrée dans le trousseau.")
+            : "Impossible d'enregistrer la clé.")
+        hasKey = Keychain.apiKey != nil
     }
 
     func start() {
@@ -35,6 +56,11 @@ import WireKit
             } catch {
                 add("Erreur micro : \(error.localizedDescription)")
             }
+            if await Transcriber.authorize() {
+                add("Transcription : \(transcriber.onDevice ? "sur l'iPhone" : "par les serveurs d'Apple").")
+            } else {
+                add("Transcription refusée : autorise-la dans Réglages > Ask Claude.")
+            }
             task = Task { await serve() }
         }
     }
@@ -42,6 +68,7 @@ import WireKit
     func stop() {
         task?.cancel()
         task = nil
+        transcriber.cancel()
         recorder.stop()
         active = false
         watch = nil
@@ -77,40 +104,101 @@ import WireKit
         }
     }
 
+    // MARK: écrans
+
+    private func show(_ s: Shown, _ session: KSession) async throws {
+        shown = s
+        switch s {
+        case let .status(text):
+            seq &+= 1
+            try await session.send(A1.encode(.status(seq: seq, text: ScreenText.status(text)))!)
+        case let .answer(pages):
+            for m in A1.answer(pages, seq: &seq) { try await session.send(m) }
+        }
+    }
+
+    private func status(_ text: String, _ session: KSession) async throws {
+        try await show(.status(text), session)
+    }
+
+    // MARK: messages de la montre
+
     private func handle(_ data: Data, _ session: KSession) async throws {
-        let (screens, action) = listen.step(data, now: ProcessInfo.processInfo.systemUptime, micReady: recorder.running)
-        var samples: [Int16]?
+        let (screens, action) = listen.step(data, micReady: recorder.running)
         switch action {
         case let .start(id)?:
+            if let why = transcriber.begin() { add("Question \(id) : \(why).") }
             recorder.begin()
             background = UIApplication.shared.applicationState != .active
             add("Question \(id) : écoute (appli \(background ? "en arrière-plan" : "au premier plan")).")
-        case .stop?:
-            samples = recorder.end()
-        case nil:
-            switch A1.decodeUp(data) {
-            case .request?: add("La montre demande l'écran.")
-            case .listen?: add("Appui sur la montre, mais le micro n'est pas ouvert.")
-            default: break
-            }
+        case .resend?:
+            add("La montre demande l'écran.")
+            try await show(recorder.running ? shown : .status(Listen.notReady), session)
+        case .stop?, nil:
+            if case .listen? = A1.decodeUp(data) { add("Appui sur la montre, mais le micro n'est pas ouvert.") }
         }
-        for text in screens {
-            seq &+= 1
-            try await session.send(A1.encode(.status(seq: seq, text: text))!)
+        if case let .stop(id)? = action {
+            try await answer(id, screens, session)
+            return
         }
-        if let samples, case let .stop(id)? = action { save(samples, id) }
+        for text in screens { try await status(text, session) }
     }
+
+    /// Phase 6 : de la « fin » à la réponse affichée, chaque étape chronométrée.
+    private func answer(_ id: UInt8, _ screens: [String], _ session: KSession) async throws {
+        let clock = ContinuousClock()
+        let t0 = clock.now
+        let samples = recorder.end()
+        let heard = Task { await transcriber.finish() }
+        for text in screens { try await status(text, session) } // « Transcription… » pendant la finalisation
+        let question = await heard.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tText = clock.now
+        if keepRecordings { save(samples, id) }
+        let seconds = String(format: "%.1f", Double(samples.count) / Double(Recorder.rate))
+        guard !question.isEmpty else {
+            add("Question \(id) : \(seconds) s d'audio, rien de reconnu.")
+            try await status(Listen.nothingHeard, session)
+            return
+        }
+        add("Question \(id) : « \(question) » (\(seconds) s d'audio, texte en \(s(tText - t0)) s).")
+        guard let key = Keychain.apiKey else {
+            try await status(Listen.noKey, session)
+            return
+        }
+        try await status(Listen.thinking(question), session)
+        let tAsk = clock.now
+        let reply: String
+        do {
+            reply = try await Claude.ask(question, key: key, model: model, maxTokens: maxTokens)
+        } catch let f as Claude.Failure {
+            add("Question \(id) : \(f.reason).")
+            try await status(Listen.error(f.reason), session)
+            return
+        }
+        let tReply = clock.now
+        let pages = ScreenText.answerPages(reply)
+        guard !pages.isEmpty else {
+            try await status(Listen.error("réponse vide"), session)
+            return
+        }
+        try await show(.answer(pages), session)
+        let tEnd = clock.now
+        add("Question \(id) : réponse en \(pages.count) page(s). Texte \(s(tText - t0)) s, Claude \(s(tReply - tAsk)) s "
+            + "(\(model)), envoi \(s(tEnd - tReply)) s : total \(s(tEnd - t0)) s depuis la fin.")
+    }
+
+    private func s(_ d: Duration) -> String {
+        String(format: "%.2f", Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18)
+    }
+
+    // MARK: enregistrements
 
     private func save(_ samples: [Int16], _ id: UInt8) {
         let f = DateFormatter()
         f.dateFormat = "yyyyMMdd-HHmmss"
         let name = "question-\(f.string(from: .now))-\(background ? "arriere-plan" : "premier-plan").wav"
-        let seconds = String(format: "%.1f", Double(samples.count) / Double(Recorder.rate))
-        let peak = Wav.peakDb(samples)
-        let level = peak.isFinite ? "crête \(Int(peak.rounded())) dBFS" : "silence total"
         do {
             try Wav.encode(samples, rate: Recorder.rate).write(to: Self.folder.appending(path: name))
-            add("Question \(id) : \(seconds) s, \(level) -> \(name)")
             refresh()
         } catch {
             add("Erreur d'écriture : \(error.localizedDescription)")

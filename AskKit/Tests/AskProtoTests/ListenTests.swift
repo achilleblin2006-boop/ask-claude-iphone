@@ -7,41 +7,53 @@ func msg(_ s: String, _ id: UInt8? = nil) -> Data {
     Data(s.utf8) + (id.map { Data([$0]) } ?? Data())
 }
 
+func step(_ h: inout Listen, _ m: Data, _ ready: Bool = true) -> [String] {
+    let r = h.step(m, micReady: ready)
+    return r.screens + [r.action.map { "\($0)" } ?? "-"]
+}
+
 @Test func questionRound() {
     var h = Listen()
-    #expect(h.step(msg("a1R"), now: 0, micReady: true) == ([Listen.idle], nil))
-    #expect(h.step(msg("a1L", 1), now: 1.0, micReady: true) == ([Listen.listening], .start(1)))
-    #expect(h.step(msg("a1F", 1), now: 4.14, micReady: true) == (["Enregistré: 3,1 s. " + Listen.idle], .stop(1)))
-    #expect(h.step(msg("a1F", 1), now: 5.0, micReady: true) == ([], nil))
+    #expect(step(&h, msg("a1R")) == ["resend"])
+    #expect(step(&h, msg("a1L", 1)) == [Listen.listening, "start(1)"])
+    #expect(step(&h, msg("a1F", 1)) == [Listen.transcribing, "stop(1)"])
+    #expect(step(&h, msg("a1F", 1)) == ["-"])
 }
 
 @Test func micNotReady() {
     var h = Listen()
-    #expect(h.step(msg("a1R"), now: 0, micReady: false) == ([Listen.notReady], nil))
-    #expect(h.step(msg("a1L", 7), now: 1, micReady: false) == ([Listen.notReady], nil))
-    #expect(h.step(msg("a1F", 7), now: 2, micReady: true) == ([], nil))
+    #expect(step(&h, msg("a1L", 7), false) == [Listen.notReady, "-"])
+    #expect(step(&h, msg("a1F", 7)) == ["-"])
 }
 
 @Test func newListenReplacesALostEnd() {
     var h = Listen()
-    _ = h.step(msg("a1L", 1), now: 0, micReady: true)
-    #expect(h.step(msg("a1L", 2), now: 10, micReady: true) == ([Listen.listening], .start(2)))
-    #expect(h.step(msg("a1F", 1), now: 11, micReady: true) == ([], nil))
-    #expect(h.step(msg("a1F", 2), now: 12.5, micReady: true).action == .stop(2))
+    _ = step(&h, msg("a1L", 1))
+    #expect(step(&h, msg("a1L", 2)) == [Listen.listening, "start(2)"])
+    #expect(step(&h, msg("a1F", 1)) == ["-"])
+    #expect(step(&h, msg("a1F", 2)) == [Listen.transcribing, "stop(2)"])
 }
 
 @Test func foreignMessagesIgnored() {
     var h = Listen()
     for m in [msg("zz"), msg("a1L"), msg("a1F", 1) + Data([0]), msg("a1S", 0) + Data("x".utf8)] {
-        #expect(h.step(m, now: 0, micReady: true) == ([], nil))
+        #expect(step(&h, m) == ["-"])
     }
 }
 
-@Test func screensFit() {
-    for t in [Listen.idle, Listen.notReady, Listen.listening, Listen.saved(29.96)] {
+@Test func screensFitAndUseTheFont() {
+    for t in [Listen.idle, Listen.notReady, Listen.listening, Listen.transcribing, Listen.nothingHeard, Listen.noKey] {
         #expect(t.utf8.count <= A1.statusMax)
+        #expect(ScreenText.status(t) == t)
     }
-    #expect(Listen.saved(29.96) == "Enregistré: 30,0 s. " + Listen.idle)
+}
+
+@Test func thinkingAndError() {
+    #expect(Listen.thinking("  Quelle  heure est-il ? ") == "Réflexion…\n«Quelle heure est-il?»")
+    #expect(Listen.thinking(String(repeating: "é", count: 200)).utf8.count
+        == "Réflexion…\n«".utf8.count + 80 + "»".utf8.count)
+    #expect(Listen.error("Clé API invalide (authentication_error)")
+        == "Erreur: Clé API invalide (authentication_error). Appuie sur la couronne pour réessayer.")
 }
 
 @Test func wavHeader() {

@@ -14,6 +14,9 @@ final class Recorder: NSObject, @unchecked Sendable {
     private var capturing = false
     private var samples: [Int16] = []
 
+    /// Chaque tampon du micro pendant une écoute, au format d'origine (pour la transcription), sur le fil audio.
+    var onBuffer: (@Sendable (AVAudioPCMBuffer) -> Void)?
+
     /// Appelé (sur la file principale) quand iOS coupe le micro : appel, Siri, autre appli audio.
     var onStop: (@MainActor (String) -> Void)?
 
@@ -70,6 +73,7 @@ final class Recorder: NSObject, @unchecked Sendable {
 
     private func feed(_ buffer: AVAudioPCMBuffer) {
         guard lock.withLock({ capturing }), let conv = converter else { return }
+        onBuffer?(buffer)
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * out.sampleRate / buffer.format.sampleRate) + 64
         guard let converted = AVAudioPCMBuffer(pcmFormat: out, frameCapacity: capacity) else { return }
         var given = false
