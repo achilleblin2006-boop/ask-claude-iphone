@@ -19,6 +19,7 @@ import WireKit
     private var seq: UInt8 = 0
     private var shown: Shown = .status(Listen.idle)
     private var background = false
+    private var early: (text: String, at: ContinuousClock.Instant)?
     private var player: AVAudioPlayer?
 
     private enum Shown {
@@ -29,7 +30,10 @@ import WireKit
     static var folder: URL { URL.documentsDirectory }
     static let defaults = UserDefaults.standard
     var model: String { Self.defaults.string(forKey: "model") ?? Claude.defaultModel }
-    var maxTokens: Int { (Self.defaults.object(forKey: "maxTokens") as? Int) ?? 300 }
+    var maxTokens: Int { (Self.defaults.object(forKey: "answerTokens") as? Int) ?? Claude.defaultMaxTokens }
+    var memoryOn: Bool { (Self.defaults.object(forKey: "memory") as? Bool) ?? true }
+    /// La mémoire de Claude (outil memory), hors du dossier partagé avec Fichiers.
+    static let memory = MemoryStore(base: URL.applicationSupportDirectory.appending(path: "memories"))
     var keepRecordings: Bool { Self.defaults.bool(forKey: "keepRecordings") }
 
     init() {
@@ -167,24 +171,41 @@ import WireKit
         }
         try await status(Listen.thinking(question), session)
         let tAsk = clock.now
-        let reply: String
+        early = nil
+        let reply: Claude.Reply
         do {
-            reply = try await Claude.ask(question, key: key, model: model, maxTokens: maxTokens)
+            reply = try await Claude.ask(question, key: key, model: model, maxTokens: maxTokens,
+                                         memory: memoryOn ? Self.memory : nil,
+                                         onText: { [weak self] text in await self?.showEarly(text, session) })
         } catch let f as Claude.Failure {
             add("Question \(id) : \(f.reason).")
             try await status(Listen.error(f.reason), session)
             return
         }
         let tReply = clock.now
-        let pages = ScreenText.answerPages(reply)
+        if !reply.trace.isEmpty { add("Question \(id) : mémoire : \(reply.trace.joined(separator: ", ")).") }
+        let pages = ScreenText.answerPages(reply.text)
         guard !pages.isEmpty else {
             try await status(Listen.error("réponse vide"), session)
             return
         }
-        try await show(.answer(pages), session)
+        var shownAt = ""
+        if let e = early, e.text == reply.text {
+            shownAt = ", affichée à \(s(e.at - t0)) s (avant l'écriture en mémoire)"
+        } else {
+            try await show(.answer(pages), session)
+        }
         let tEnd = clock.now
-        add("Question \(id) : réponse en \(pages.count) page(s). Texte \(s(tText - t0)) s, Claude \(s(tReply - tAsk)) s "
+        add("Question \(id) : réponse en \(pages.count) page(s)\(shownAt). Texte \(s(tText - t0)) s, Claude \(s(tReply - tAsk)) s "
             + "(\(model)), envoi \(s(tEnd - tReply)) s : total \(s(tEnd - t0)) s depuis la fin.")
+    }
+
+    /// La réponse est prête et Claude ne fait plus qu'écrire en mémoire : la montre l'affiche sans attendre.
+    private func showEarly(_ text: String, _ session: KSession) async {
+        let pages = ScreenText.answerPages(text)
+        guard !pages.isEmpty else { return }
+        try? await show(.answer(pages), session)
+        early = (text, ContinuousClock.now)
     }
 
     private func s(_ d: Duration) -> String {

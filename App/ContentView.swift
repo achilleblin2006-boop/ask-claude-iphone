@@ -5,7 +5,8 @@ struct ContentView: View {
     @StateObject private var host = WatchHost()
     @StateObject private var echo = EchoModel()
     @AppStorage("model") private var model = Claude.defaultModel
-    @AppStorage("maxTokens") private var maxTokens = 300
+    @AppStorage("answerTokens") private var maxTokens = Claude.defaultMaxTokens
+    @AppStorage("memory") private var memoryOn = true
     @AppStorage("keepRecordings") private var keepRecordings = false
     @State private var keyField = ""
 
@@ -47,12 +48,15 @@ struct ContentView: View {
                     Picker("Modèle", selection: $model) {
                         ForEach(Claude.models, id: \.self) { Text($0).tag($0) }
                     }
-                    Stepper("Longueur max : \(maxTokens) jetons", value: $maxTokens, in: 100...800, step: 50)
+                    Stepper("Longueur max : \(maxTokens) jetons", value: $maxTokens, in: 256...2048, step: 256)
+                    Toggle("Mémoire", isOn: $memoryOn)
+                    NavigationLink("Voir la mémoire de Claude") { MemoryView(store: WatchHost.memory) }
                     Toggle("Garder les enregistrements", isOn: $keepRecordings)
                 } header: {
                     Text("Claude")
                 } footer: {
-                    Text("La clé reste dans le trousseau de l'iPhone ; elle n'est jamais affichée.")
+                    Text("La clé reste dans le trousseau de l'iPhone ; elle n'est jamais affichée. Avec la mémoire, Claude "
+                        + "retient ce qu'il apprend sur toi (1 à 3 s de plus par question). La montre affiche 16 pages au plus.")
                 }
                 Section("Journal") {
                     ForEach(Array(host.lines.enumerated().reversed()), id: \.offset) { _, line in

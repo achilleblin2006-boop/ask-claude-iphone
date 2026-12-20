@@ -1,15 +1,23 @@
 import Foundation
 
-/// Appel à l'API Messages d'Anthropic, comme `ask_claude` de host/ask_host.py (même consigne système). La clé ne
-/// sort jamais d'ici : ni journal, ni message d'erreur (seuls le code HTTP et le type d'erreur sont gardés).
+/// Appel à l'API Messages d'Anthropic, comme `ask_claude` de host/ask_host.py (même consigne système, même boucle de
+/// l'outil memory). La clé ne sort jamais d'ici : ni journal, ni message d'erreur (seuls le code HTTP et le type
+/// d'erreur sont gardés).
 public enum Claude {
     public static let url = URL(string: "https://api.anthropic.com/v1/messages")!
     public static let defaultModel = "claude-haiku-5-5"
     public static let models = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"]
+    public static let defaultMaxTokens = 1024
     public static let system =
         "Tu réponds sur le petit écran rond d'une montre (une vingtaine de caractères par ligne). "
-        + "Réponds en français, en 2 à 4 phrases courtes et directes. "
+        + "Réponds en français, de façon claire et directe, aussi longuement que la question le demande mais en moins "
+        + "de 1 500 caractères. "
         + "Texte brut uniquement : pas de markdown, pas de liste, pas de titre, pas d'emoji."
+    public static let memoryHint =
+        " Ta mémoire (outil memory) sert à retenir ce que tu apprends sur l'utilisateur et sur ses sujets : note-le "
+        + "brièvement, en français, dans peu de fichiers bien rangés. N'y écris jamais de données de santé, de mots de "
+        + "passe ni de clés."
+    static var memoryTool: [String: Any] { ["type": "memory_20250818", "name": "memory"] }
 
     static let days = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"] // weekday 1 = dimanche
     static let months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre",
@@ -27,44 +35,123 @@ public enum Claude {
         public let reason: String
     }
 
-    public static func request(question: String, key: String, model: String, maxTokens: Int,
-                               now: Date = .now) -> URLRequest {
+    /// Ce que rend `ask` : le dernier texte écrit par Claude, et les commandes mémoire jouées (pour le journal).
+    public struct Reply: Sendable, Equatable {
+        public let text: String
+        public let trace: [String]
+    }
+
+    /// Un échange avec l'API : corps JSON envoyé -> corps JSON d'une réponse 200 (sinon `Failure`).
+    public typealias Send = @Sendable (Data) async throws -> Data
+
+    /// Le corps de requête, sans les messages.
+    static func body(model: String, maxTokens: Int, now: Date, memory: Bool) -> [String: Any] {
+        var b: [String: Any] = ["model": model, "max_tokens": maxTokens,
+                                "system": system(now: now) + (memory ? memoryHint : "")]
+        if memory { b["tools"] = [memoryTool] }
+        return b
+    }
+
+    public static func request(body: Data, key: String) -> URLRequest {
         var r = URLRequest(url: url, timeoutInterval: 30)
         r.httpMethod = "POST"
         r.setValue(key, forHTTPHeaderField: "x-api-key")
         r.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         r.setValue("application/json", forHTTPHeaderField: "content-type")
-        let body: [String: Any] = [
-            "model": model, "max_tokens": maxTokens, "system": system(now: now),
-            "messages": [["role": "user", "content": question]],
-        ]
-        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        r.httpBody = body
         return r
     }
 
-    /// Le texte de la réponse, ou `Failure` avec une raison lisible sur la montre.
-    public static func parse(status: Int, body: Data) throws -> String {
-        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+    /// Le corps d'une réponse 200, ou `Failure` avec une raison lisible sur la montre.
+    public static func check(status: Int, body: Data) throws -> Data {
         guard status == 200 else {
+            let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
             let kind = (json?["error"] as? [String: Any])?["type"] as? String
             let base = [401: "Clé API invalide", 403: "Accès refusé", 429: "Trop de requêtes", 529: "API surchargée"][status]
                 ?? "Erreur API \(status)"
             throw Failure(reason: base + (kind.map { " (\($0))" } ?? ""))
         }
-        let blocks = json?["content"] as? [[String: Any]] ?? []
-        return blocks.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }
+        return body
+    }
+
+    /// Les blocs texte d'une réponse, joints.
+    static func text(of content: [[String: Any]]) -> String {
+        content.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }
             .joined().trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    public static func ask(_ question: String, key: String, model: String, maxTokens: Int) async throws -> String {
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(
-                for: request(question: question, key: key, model: model, maxTokens: maxTokens))
-        } catch {
-            throw Failure(reason: "Pas de réseau")
-        }
-        return try parse(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+    /// Le texte d'une réponse (sans outil).
+    public static func parse(status: Int, body: Data) throws -> String {
+        let ok = try check(status: status, body: body)
+        let json = (try? JSONSerialization.jsonObject(with: ok)) as? [String: Any]
+        return text(of: json?["content"] as? [[String: Any]] ?? [])
     }
+
+    /// Le vrai réseau.
+    public static func http(key: String) -> Send {
+        { body in
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await URLSession.shared.data(for: request(body: body, key: key))
+            } catch {
+                throw Failure(reason: "Pas de réseau")
+            }
+            return try check(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+        }
+    }
+
+    public static func ask(_ question: String, key: String, model: String, maxTokens: Int, memory: MemoryStore? = nil,
+                           onText: (@Sendable (String) async -> Void)? = nil) async throws -> Reply {
+        try await converse(question, model: model, maxTokens: maxTokens, memory: memory, onText: onText,
+                           send: http(key: key))
+    }
+
+    /// La boucle de `ask_claude` (Python) : avec `memory`, l'outil memory (tool_use / tool_result). Quand une étape
+    /// apporte du texte et ne fait plus qu'écrire en mémoire (aucun « view »), `onText` reçoit ce texte tout de suite :
+    /// la montre n'attend pas l'écriture.
+    public static func converse(_ question: String, model: String, maxTokens: Int, memory: MemoryStore?,
+                                now: Date = .now, maxRounds: Int = 8, onText: (@Sendable (String) async -> Void)? = nil,
+                                send: Send) async throws -> Reply {
+        let base = body(model: model, maxTokens: maxTokens, now: now, memory: memory != nil)
+        var messages: [[String: Any]] = [["role": "user", "content": question]]
+        var said = "", early = false, trace: [String] = []
+        for _ in 0..<maxRounds {
+            var b = base
+            b["messages"] = messages
+            let json: [String: Any]
+            do {
+                let out = try await send(try JSONSerialization.data(withJSONObject: b))
+                guard let j = try JSONSerialization.jsonObject(with: out) as? [String: Any] else { throw Failed() }
+                json = j
+            } catch let f as Failure {
+                throw f
+            } catch {
+                throw Failure(reason: "Réponse illisible")
+            }
+            let content = json["content"] as? [[String: Any]] ?? []
+            let t = text(of: content)
+            if !t.isEmpty { said = t }
+            let uses = content.filter { $0["type"] as? String == "tool_use" }
+            guard let memory, json["stop_reason"] as? String == "tool_use", !uses.isEmpty else { break }
+            if !said.isEmpty, !early, uses.allSatisfy({ ($0["input"] as? [String: Any])?["command"] as? String != "view" }) {
+                early = true
+                await onText?(said)
+            }
+            var results: [[String: Any]] = []
+            for u in uses {
+                let cmd = u["input"] as? [String: Any] ?? [:]
+                let (out, err) = u["name"] as? String == "memory" ? memory.run(cmd) : (text: "Error: unknown tool", isError: true)
+                let target = (cmd["path"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (cmd["old_path"] as? String ?? "")
+                trace.append("\(memory.show(cmd["command"])) \(target)" + (err ? " (erreur)" : ""))
+                var r: [String: Any] = ["type": "tool_result", "tool_use_id": u["id"] ?? NSNull(), "content": out]
+                if err { r["is_error"] = true }
+                results.append(r)
+            }
+            messages += [["role": "assistant", "content": content], ["role": "user", "content": results]]
+        }
+        return Reply(text: said, trace: trace)
+    }
+
+    struct Failed: Error {}
 }
