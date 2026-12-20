@@ -37,6 +37,13 @@ public struct MemoryStore: Sendable {
         }
     }
 
+    /// Le sommaire /memories/README.md, joint à la consigne (`Claude.indexPart`) ; nil s'il n'existe pas.
+    public func index() -> String? {
+        let u = base.appendingPathComponent("README.md")
+        guard !isDir(u), let d = try? Data(contentsOf: u) else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
     // MARK: chemins
 
     /// Les éléments du chemin sous /memories ([] : la racine), ou nil s'il en sort.

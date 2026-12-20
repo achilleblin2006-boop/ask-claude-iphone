@@ -4,7 +4,7 @@ import Testing
 
 @Test func requestCarriesTheKeyOnlyInItsHeader() throws {
     let body = try JSONSerialization.data(withJSONObject: Claude.body(model: "claude-haiku-5-5", maxTokens: 1024,
-                                                                       now: .now, memory: false))
+                                                                       now: .now, memory: nil))
     let r = Claude.request(body: body, key: "test-key")
     #expect(r.httpMethod == "POST")
     #expect(r.value(forHTTPHeaderField: "x-api-key") == "test-key")
@@ -108,7 +108,7 @@ func tempStore() -> MemoryStore {
     #expect(store.text(of: "moi.md") == "Physique\n")
     let b = decoded(await fake.sent)
     #expect((b[0]["tools"] as! [[String: String]]) == [["type": "memory_20250818", "name": "memory"]])
-    #expect((b[0]["system"] as! String).hasSuffix(Claude.memoryHint))
+    #expect((b[0]["system"] as! String).hasSuffix(Claude.memoryHint + Claude.indexPart(nil)))
     let m2 = b[2]["messages"] as! [[String: Any]]
     #expect(m2.map { $0["role"] as! String } == ["user", "assistant", "user", "assistant", "user"])
     let r1 = ((b[1]["messages"] as! [[String: Any]])[2]["content"] as! [[String: Any]])[0]
@@ -147,4 +147,28 @@ func tempStore() -> MemoryStore {
     await #expect(throws: Claude.Failure(reason: "Réponse illisible")) {
         try await Claude.converse("x", model: "m", maxTokens: 1024, memory: nil, send: fake.send)
     }
+}
+
+// MARK: sommaire joint à la consigne (mêmes cas que IndexTest de host/test_ask_host.py)
+
+@Test func indexPartMatchesThePythonHost() {
+    #expect(Claude.indexPart(nil) == " Ta mémoire n'a pas encore de sommaire.")
+    #expect(Claude.indexPart(" \n ") == " Ta mémoire n'a pas encore de sommaire.")
+    #expect(Claude.indexPart("\nmaths.md : cours de maths\n") ==
+        " Sommaire actuel de ta mémoire (README.md, déjà lu : ouvre directement les fichiers utiles à la question) :\n"
+        + "maths.md : cours de maths")
+    let long = Claude.indexPart(String(repeating: "é", count: 3001))
+    #expect(long.hasSuffix(":\n" + String(repeating: "é", count: 3000) + "…"))
+}
+
+@Test func indexInSystem() async throws {
+    let store = tempStore()
+    let fake = FakeAPI([turn("end_turn", textBlock("Ok.")), turn("end_turn", textBlock("Ok."))])
+    _ = try await Claude.converse("x", model: "m", maxTokens: 1024, memory: store, send: fake.send)
+    let b = decoded(await fake.sent)
+    #expect((b[0]["system"] as! String).hasSuffix(Claude.memoryHint + Claude.indexPart(nil)))
+    #expect(store.save("profil.md : qui je suis\n", as: "README.md"))
+    _ = try await Claude.converse("x", model: "m", maxTokens: 1024, memory: store, send: fake.send)
+    let b2 = decoded(await fake.sent)
+    #expect((b2[1]["system"] as! String).hasSuffix(":\nprofil.md : qui je suis"))
 }

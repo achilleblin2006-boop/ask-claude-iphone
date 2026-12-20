@@ -26,12 +26,13 @@ struct MemoryView: View {
                     files = store.files()
                 }
             } footer: {
-                Text("Range tes infos par sujet (profil, physique, maths…) : Claude voit la liste et n'ouvre que les "
-                    + "fichiers utiles à la question, ce qui reste rapide. Ces fichiers restent sur l'iPhone, mais ceux "
+                Text("Le sommaire (README.md) est joint à chaque question : une ligne courte par fichier suffit, "
+                    + "Claude ouvre ensuite seulement ceux qui servent. Ces fichiers restent sur l'iPhone, mais ceux "
                     + "que Claude ouvre partent chez Anthropic avec la question : ni données de santé, ni mots de passe.")
             }
             Section {
                 NavigationLink("Nouveau fichier") { MemoryFileView(store: store, name: nil) }
+                NavigationLink("Écrire le sommaire") { MemoryFileView(store: store, name: "README.md") }
                 if !files.contains("profil.md") {
                     NavigationLink("Écrire une fiche sur moi") { MemoryFileView(store: store, name: "profil.md") }
                 }
@@ -69,7 +70,9 @@ struct MemoryFileView: View {
     static let comfortable = 8_000
 
     private var bytes: Int { MemoryStore.bytes(text) }
+    private var chars: Int { text.unicodeScalars.count }
     private var fileName: String? { name ?? MemoryStore.fileName(typedName) }
+    private var isIndex: Bool { (name ?? fileName) == "README.md" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -88,7 +91,7 @@ struct MemoryFileView: View {
             }
         }
         .padding()
-        .navigationTitle(name ?? "Nouveau fichier")
+        .navigationTitle(name == "README.md" ? "Sommaire" : (name ?? "Nouveau fichier"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button("Enregistrer", action: save)
@@ -101,11 +104,21 @@ struct MemoryFileView: View {
 
     private var counter: some View {
         let max = MemoryStore.maxFile
-        let (color, hint): (Color, String) =
-            bytes > max ? (.red, "trop long : Claude ne peut pas garder un fichier de plus de \(max) octets ; coupe-le en plusieurs")
-            : bytes > Self.comfortable ? (.orange, "long : Claude le lira en entier, mais un peu plus lentement ; pense à le découper par sujet")
-            : (.secondary, "")
-        return Text("\(bytes) / \(max) octets" + (hint.isEmpty ? "" : " : " + hint))
+        let limit = Claude.indexMax
+        let (count, unit, color, hint): (Int, String, Color, String)
+        if isIndex {
+            (count, unit, color, hint) =
+                bytes > max ? (chars, "caractères", .red, "trop long : Claude ne peut pas garder un fichier de plus de \(max) octets")
+                : chars > limit ? (chars, "caractères", .orange, "seuls les \(limit) premiers caractères sont joints à chaque question ; le reste n'est pas lu d'avance")
+                : (chars, "caractères", .secondary, "joint à chaque question")
+        } else {
+            (count, unit, color, hint) =
+                bytes > max ? (bytes, "octets", .red, "trop long : Claude ne peut pas garder un fichier de plus de \(max) octets ; coupe-le en plusieurs")
+                : bytes > Self.comfortable ? (bytes, "octets", .orange, "long : Claude le lira en entier, mais un peu plus lentement ; pense à le découper par sujet")
+                : (bytes, "octets", .secondary, "")
+        }
+        let cap = isIndex ? limit : max
+        return Text("\(count) / \(cap) \(unit)" + (hint.isEmpty ? "" : " : " + hint))
             .font(.footnote)
             .foregroundStyle(color)
     }

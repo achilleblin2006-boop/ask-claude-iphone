@@ -31,6 +31,13 @@ import Testing
     #expect(store.files() == [])
 }
 
+@Test func indexReadsReadme() {
+    let store = tempStore()
+    #expect(store.index() == nil)
+    #expect(store.save("profil.md : qui je suis\n", as: "README.md"))
+    #expect(store.index() == "profil.md : qui je suis\n")
+}
+
 @Test func fileNamesTypedInTheApp() {
     #expect(MemoryStore.fileName(" Maths ") == "Maths.md")
     #expect(MemoryStore.fileName("notes.txt") == "notes.txt")

@@ -16,7 +16,9 @@ public enum Claude {
     public static let memoryHint =
         " Ta mémoire (outil memory) sert à retenir ce que tu apprends sur l'utilisateur et sur ses sujets : note-le "
         + "brièvement, en français, dans peu de fichiers bien rangés. N'y écris jamais de données de santé, de mots de "
-        + "passe ni de clés."
+        + "passe ni de clés. Tiens à jour le sommaire /memories/README.md : une ligne courte par fichier (ce qu'il contient, "
+        + "quand l'ouvrir), à modifier dès que tu crées, renommes ou supprimes un fichier."
+    public static let indexMax = 3000
     static var memoryTool: [String: Any] { ["type": "memory_20250818", "name": "memory"] }
 
     static let days = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"] // weekday 1 = dimanche
@@ -44,11 +46,23 @@ public enum Claude {
     /// Un échange avec l'API : corps JSON envoyé -> corps JSON d'une réponse 200 (sinon `Failure`).
     public typealias Send = @Sendable (Data) async throws -> Data
 
+    /// Le sommaire de la mémoire, joint à la consigne : Claude sait d'avance quels fichiers ouvrir, sans aller-retour
+    /// de plus. Coupé à `indexMax` caractères (Python : `ask_host.index_part`).
+    public static func indexPart(_ readme: String?) -> String {
+        var text = (readme ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return " Ta mémoire n'a pas encore de sommaire." }
+        if text.unicodeScalars.count > indexMax {
+            text = String(String.UnicodeScalarView(text.unicodeScalars.prefix(indexMax))) + "…"
+        }
+        return " Sommaire actuel de ta mémoire (README.md, déjà lu : ouvre directement les fichiers utiles à la "
+            + "question) :\n" + text
+    }
+
     /// Le corps de requête, sans les messages.
-    static func body(model: String, maxTokens: Int, now: Date, memory: Bool) -> [String: Any] {
+    static func body(model: String, maxTokens: Int, now: Date, memory: MemoryStore?) -> [String: Any] {
         var b: [String: Any] = ["model": model, "max_tokens": maxTokens,
-                                "system": system(now: now) + (memory ? memoryHint : "")]
-        if memory { b["tools"] = [memoryTool] }
+                                "system": system(now: now) + (memory.map { memoryHint + indexPart($0.index()) } ?? "")]
+        if memory != nil { b["tools"] = [memoryTool] }
         return b
     }
 
@@ -113,7 +127,7 @@ public enum Claude {
     public static func converse(_ question: String, model: String, maxTokens: Int, memory: MemoryStore?,
                                 now: Date = .now, maxRounds: Int = 8, onText: (@Sendable (String) async -> Void)? = nil,
                                 send: Send) async throws -> Reply {
-        let base = body(model: model, maxTokens: maxTokens, now: now, memory: memory != nil)
+        let base = body(model: model, maxTokens: maxTokens, now: now, memory: memory)
         var messages: [[String: Any]] = [["role": "user", "content": question]]
         var said = "", early = false, trace: [String] = []
         for _ in 0..<maxRounds {
