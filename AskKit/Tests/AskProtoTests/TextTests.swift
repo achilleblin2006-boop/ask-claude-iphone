@@ -44,6 +44,7 @@ func pageCases() throws -> PageCases {
     #expect(m.count == 4)
     #expect(m[0] == Data([0x61, 0x31, 0x42, 255, 2]))
     #expect(A1.decode(m[1]) == .page(seq: 0, i: 0, text: "Un."))
-    #expect(A1.decode(m[3]) == .end(seq: 1, n: 2))
-    #expect(seq == 1)
+    #expect(A1.decode(m[2]) == .page(seq: 1, i: 1, text: "Deux."))
+    #expect(A1.decode(m[3]) == .end(seq: 2, n: 2)) // 255, puis 0, 1, 2 : le numéro fait le tour
+    #expect(seq == 2)
 }
