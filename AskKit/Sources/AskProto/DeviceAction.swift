@@ -43,12 +43,10 @@ public enum DeviceAction: Equatable, Sendable {
     /// (texte du tool_result, is_error) après parse ; `execute` fait le vrai travail (iPhone) ou rend `done`.
     public static func run(name: String, input: [String: Any], shortcuts: [String],
                            execute: ((DeviceAction) async -> (String, Bool))? = nil) async -> (text: String, isError: Bool) {
-        switch parse(name: name, input: input, shortcuts: shortcuts) {
-        case let .failure(err): return (err, true)
-        case let .success(action):
-            if let execute { return await execute(action) }
-            return (action.done, false)
-        }
+        let (action, err) = parse(name: name, input: input, shortcuts: shortcuts)
+        if let err { return (err, true) }
+        if let execute { return await execute(action!) }
+        return (action!.done, false)
     }
 
     public static func trace(name: String, input: [String: Any], isError: Bool) -> String {
@@ -68,35 +66,34 @@ public enum DeviceAction: Equatable, Sendable {
         }
     }
 
-    public static func parse(name: String, input: [String: Any], shortcuts: [String]) -> Result<DeviceAction, String> {
+    public static func parse(name: String, input: [String: Any], shortcuts: [String]) -> (DeviceAction?, String?) {
         switch name {
         case "run_shortcut":
-            guard let n = str(input, "name"), !n.isEmpty else { return .failure("Error: missing shortcut name") }
+            guard let n = str(input, "name"), !n.isEmpty else { return (nil, "Error: missing shortcut name") }
             guard let match = names(shortcuts).first(where: { $0.caseInsensitiveCompare(n) == .orderedSame }) else {
-                return .failure("Error: unknown shortcut \(n)")
+                return (nil, "Error: unknown shortcut \(n)")
             }
-            return .success(.shortcut(name: match, input: str(input, "input") ?? ""))
+            return (.shortcut(name: match, input: str(input, "input") ?? ""), nil)
         case "create_reminder":
-            return title(input).map { .reminder(title: $0, due: str(input, "due") ?? "") }
+            let (t, err) = title(input)
+            return err == nil ? (.reminder(title: t!, due: str(input, "due") ?? ""), nil) : (nil, err)
         case "create_event":
-            switch title(input) {
-            case let .failure(e): return .failure(e)
-            case let .success(t):
-                guard let start = str(input, "start"), !start.isEmpty else { return .failure("Error: missing event start") }
-                return .success(.event(title: t, start: start, end: str(input, "end") ?? ""))
-            }
+            let (t, err) = title(input)
+            if let err { return (nil, err) }
+            guard let start = str(input, "start"), !start.isEmpty else { return (nil, "Error: missing event start") }
+            return (.event(title: t!, start: start, end: str(input, "end") ?? ""), nil)
         case "open_maps":
-            guard let q = str(input, "query"), !q.isEmpty else { return .failure("Error: missing query") }
-            return .success(.maps(query: String(q.prefix(titleMax))))
+            guard let q = str(input, "query"), !q.isEmpty else { return (nil, "Error: missing query") }
+            return (.maps(query: String(q.prefix(titleMax))), nil)
         case "place_call":
-            guard let n = str(input, "number"), n.filter(\.isNumber).count >= 3 else { return .failure("Error: invalid number") }
-            return .success(.call(number: n))
+            guard let n = str(input, "number"), n.filter(\.isNumber).count >= 3 else { return (nil, "Error: invalid number") }
+            return (.call(number: n), nil)
         case "draft_message":
             let to = str(input, "number") ?? ""
-            if !to.isEmpty, to.filter(\.isNumber).count < 3 { return .failure("Error: invalid number") }
-            return .success(.message(to: to, body: String((str(input, "body") ?? "").prefix(1000))))
+            if !to.isEmpty, to.filter(\.isNumber).count < 3 { return (nil, "Error: invalid number") }
+            return (.message(to: to, body: String((str(input, "body") ?? "").prefix(1000))), nil)
         default:
-            return .failure("Error: unknown tool \(name)")
+            return (nil, "Error: unknown tool \(name)")
         }
     }
 
@@ -136,8 +133,8 @@ public enum DeviceAction: Equatable, Sendable {
         return (input[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func title(_ input: [String: Any]) -> Result<String, String> {
-        guard let t = str(input, "title"), !t.isEmpty else { return .failure("Error: missing title") }
-        return .success(String(t.prefix(titleMax)))
+    private static func title(_ input: [String: Any]) -> (String?, String?) {
+        guard let t = str(input, "title"), !t.isEmpty else { return (nil, "Error: missing title") }
+        return (String(t.prefix(titleMax)), nil)
     }
 }
