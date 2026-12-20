@@ -1,0 +1,16 @@
+# Vecteurs du protocole a1 (proto/PROTOCOL.md). Une ligne : genre seq arg texte_hex message_hex
+# genre R S B T E, ou X pour un message que la montre doit ignorer ; seq et arg en décimal, « - » si absent ;
+# texte_hex « - » si le texte est absent, « 0 » s'il est vide.
+# Lus par watch/ask-claude/src/proto.rs (tests) et host/test_askproto.py. Ne pas modifier un vecteur existant.
+R - - - 613152
+S 0 - 0 61315300
+S 7 - 52c3a9666c6578696f6ee280a6 6131530752c3a9666c6578696f6ee280a6
+B 8 3 - 6131420803
+T 9 0 426f6e6a6f7572202120c3a9c3a8c3a0c3a7 6131540900426f6e6a6f7572202120c3a9c3a8c3a0c3a7
+T 255 15 61 613154ff0f61
+E 0 3 - 6131450003
+X - - - 613253
+X - - - 6131540100
+X - - - 6131540100ff
+X - - - 61314201
+X - - - 613145000300

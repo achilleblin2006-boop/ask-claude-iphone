@@ -1,0 +1,54 @@
+name: iOS
+# Tests d'AskKit, puis IPA non signée (SideStore la signe sur l'iPhone). Chaque push sur main publie une pré-version.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versions
+        run: xcodebuild -version && swift --version
+
+      - name: Tests AskKit
+        run: swift test --package-path AskKit
+
+      - name: Projet Xcode
+        run: brew install xcodegen && xcodegen generate
+
+      - name: Construction (sans signature)
+        run: |
+          xcodebuild -project AskClaude.xcodeproj -scheme AskClaude -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+
+      - name: IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/AskClaude.app Payload/
+          zip -qry AskClaude.ipa Payload
+          shasum -a 256 AskClaude.ipa | tee AskClaude.ipa.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AskClaude-ipa
+          path: |
+            AskClaude.ipa
+            AskClaude.ipa.sha256
+
+      - name: Pré-version
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" AskClaude.ipa AskClaude.ipa.sha256 --prerelease \
+            --title "Ask Claude ${tag}" --notes "Commit ${GITHUB_SHA::7}. IPA non signée, à installer avec SideStore."

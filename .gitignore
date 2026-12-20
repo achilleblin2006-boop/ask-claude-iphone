@@ -1,0 +1,8 @@
+*.xcodeproj/
+App/Info.plist
+build/
+.build/
+.swiftpm/
+Payload/
+*.ipa
+*.ipa.sha256

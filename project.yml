@@ -1,0 +1,44 @@
+# xcodegen generate : fabrique AskClaude.xcodeproj (sur le runner macOS de GitHub, pas de Mac ici).
+name: AskClaude
+options:
+  developmentLanguage: fr
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  AskKit:
+    path: AskKit
+targets:
+  AskClaude:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: AskKit
+        product: WireKit
+      - package: AskKit
+        product: AskProto
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDisplayName: Ask Claude
+        UILaunchScreen: {}
+        UIBackgroundModes: [bluetooth-central]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSBluetoothAlwaysUsageDescription: Ask Claude échange avec l'appli Ask Claude de ta montre CMF.
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.askclaude.watch
+        PRODUCT_NAME: AskClaude
+        MARKETING_VERSION: "0.4"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+schemes:
+  AskClaude:
+    build:
+      targets:
+        AskClaude: all
