@@ -1,0 +1,57 @@
+import Foundation
+import Testing
+@testable import AskProto
+
+/// Mêmes cas que host/test_listen.py.
+func msg(_ s: String, _ id: UInt8? = nil) -> Data {
+    Data(s.utf8) + (id.map { Data([$0]) } ?? Data())
+}
+
+@Test func questionRound() {
+    var h = Listen()
+    #expect(h.step(msg("a1R"), now: 0, micReady: true) == ([Listen.idle], nil))
+    #expect(h.step(msg("a1L", 1), now: 1.0, micReady: true) == ([Listen.listening], .start(1)))
+    #expect(h.step(msg("a1F", 1), now: 4.14, micReady: true) == (["Enregistré: 3,1 s. " + Listen.idle], .stop(1)))
+    #expect(h.step(msg("a1F", 1), now: 5.0, micReady: true) == ([], nil))
+}
+
+@Test func micNotReady() {
+    var h = Listen()
+    #expect(h.step(msg("a1R"), now: 0, micReady: false) == ([Listen.notReady], nil))
+    #expect(h.step(msg("a1L", 7), now: 1, micReady: false) == ([Listen.notReady], nil))
+    #expect(h.step(msg("a1F", 7), now: 2, micReady: true) == ([], nil))
+}
+
+@Test func newListenReplacesALostEnd() {
+    var h = Listen()
+    _ = h.step(msg("a1L", 1), now: 0, micReady: true)
+    #expect(h.step(msg("a1L", 2), now: 10, micReady: true) == ([Listen.listening], .start(2)))
+    #expect(h.step(msg("a1F", 1), now: 11, micReady: true) == ([], nil))
+    #expect(h.step(msg("a1F", 2), now: 12.5, micReady: true).action == .stop(2))
+}
+
+@Test func foreignMessagesIgnored() {
+    var h = Listen()
+    for m in [msg("zz"), msg("a1L"), msg("a1F", 1) + Data([0]), msg("a1S", 0) + Data("x".utf8)] {
+        #expect(h.step(m, now: 0, micReady: true) == ([], nil))
+    }
+}
+
+@Test func screensFit() {
+    for t in [Listen.idle, Listen.notReady, Listen.listening, Listen.saved(29.96)] {
+        #expect(t.utf8.count <= A1.statusMax)
+    }
+    #expect(Listen.saved(29.96) == "Enregistré: 30,0 s. " + Listen.idle)
+}
+
+@Test func wavHeader() {
+    let d = Wav.encode([0, 1, -1], rate: 16000)
+    #expect(d.count == 44 + 6)
+    #expect(String(decoding: d[0..<4], as: UTF8.self) == "RIFF")
+    #expect(String(decoding: d[8..<16], as: UTF8.self) == "WAVEfmt ")
+    #expect([UInt8](d[24..<28]) == [0x80, 0x3E, 0, 0]) // 16000
+    #expect([UInt8](d[40..<44]) == [6, 0, 0, 0])
+    #expect([UInt8](d[44...]) == [0, 0, 1, 0, 0xFF, 0xFF])
+    #expect(Wav.peakDb([]) == -.infinity)
+    #expect(abs(Wav.peakDb([16384]) - -6.02) < 0.01)
+}

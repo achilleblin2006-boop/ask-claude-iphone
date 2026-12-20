@@ -49,7 +49,7 @@ public enum Echo {
         try await nextRequest(ch, timeout: wait)
         var start = clock.now
         try await status("Écho \(who): début")
-        log("Demande reçue ; écran accepté par la montre en \(Int(ms(clock.now - start))) ms")
+        log("Demande reçue ; écran accepté par la montre en \(String(format: "%.0f", ms(clock.now - start))) ms")
         var rtts: [Double] = []
         for k in 1...max(n, 1) {
             try await status("Écho \(who): essai \(k)/\(n)")
@@ -57,7 +57,7 @@ public enum Echo {
             try await ch.send(probe)
             try await nextRequest(ch, timeout: .seconds(5))
             rtts.append(ms(clock.now - start))
-            log("Essai \(k): \(Int(rtts[rtts.count - 1])) ms")
+            log("Essai \(k): \(String(format: "%.0f", rtts[rtts.count - 1])) ms")
         }
         let result = EchoResult(rtts: rtts)
         try await status(result.text(who: who))

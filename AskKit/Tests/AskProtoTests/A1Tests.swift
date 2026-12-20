@@ -29,6 +29,12 @@ func bytes(_ s: String) -> Data {
         switch f[0] {
         case "R":
             #expect(msg == A1.request)
+            #expect(A1.decodeUp(msg) == .request)
+            n += 1
+            continue
+        case "L", "F":
+            #expect(A1.decodeUp(msg) == (f[0] == "L" ? .listen(num(f[1])) : .done(num(f[1]))), "\(line)")
+            #expect(A1.decode(msg) == nil, "\(line)")
             n += 1
             continue
         case "S": want = .status(seq: num(f[1]), text: text)
@@ -39,10 +45,10 @@ func bytes(_ s: String) -> Data {
         default: Issue.record("genre inconnu \(f[0])"); continue
         }
         #expect(A1.decode(msg) == want, "\(line)")
-        if let want { #expect(A1.encode(want) == msg, "\(line)") }
+        if let want { #expect(A1.encode(want) == msg, "\(line)") } else { #expect(A1.decodeUp(msg) == nil, "\(line)") }
         n += 1
     }
-    #expect(n == 12)
+    #expect(n == 16)
 }
 
 @Test func clipKeepsWholeCharacters() {

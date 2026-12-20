@@ -33,6 +33,7 @@ final class BLELink: NSObject, Link, @unchecked Sendable {
     private var pendingServices = 0
 
     var watchName: String? { peripheral?.name }
+    @MainActor var connected: Bool { peripheral?.state == .connected }
 
     override init() {
         super.init()

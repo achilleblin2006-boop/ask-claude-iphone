@@ -1,7 +1,8 @@
 # Vecteurs du protocole a1 (proto/PROTOCOL.md). Une ligne : genre seq arg texte_hex message_hex
-# genre R S B T E, ou X pour un message que la montre doit ignorer ; seq et arg en décimal, « - » si absent ;
-# texte_hex « - » si le texte est absent, « 0 » s'il est vide.
-# Lus par watch/ask-claude/src/proto.rs (tests) et host/test_askproto.py. Ne pas modifier un vecteur existant.
+# genre R S B T E (L F : montre -> hôte, l'id dans la colonne seq), ou X pour un message que la montre et l'hôte
+# doivent ignorer ; seq et arg en décimal, « - » si absent ; texte_hex « - » si le texte est absent, « 0 » s'il est vide.
+# Lus par watch/ask-claude/src/proto.rs (tests), host/test_askproto.py et l'appli iPhone (AskProtoTests).
+# Ne pas modifier un vecteur existant.
 R - - - 613152
 S 0 - 0 61315300
 S 7 - 52c3a9666c6578696f6ee280a6 6131530752c3a9666c6578696f6ee280a6
@@ -14,3 +15,7 @@ X - - - 6131540100
 X - - - 6131540100ff
 X - - - 61314201
 X - - - 613145000300
+L 1 - - 61314c01
+F 255 - - 613146ff
+X - - - 61314c
+X - - - 6131460100

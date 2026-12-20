@@ -46,6 +46,25 @@ public enum A1 {
         }
     }
 
+    /// Messages montre -> hôte.
+    public enum Up: Equatable, Sendable {
+        case request
+        case listen(UInt8)
+        case done(UInt8)
+    }
+
+    /// Comme `decode_up` de host/askproto.py : nil pour un message à ignorer.
+    public static func decodeUp(_ m: Data) -> Up? {
+        let b = [UInt8](m)
+        if m == request { return .request }
+        guard b.count == 4, b[0] == 0x61, b[1] == 0x31 else { return nil }
+        switch b[2] {
+        case 0x4C: return .listen(b[3])
+        case 0x46: return .done(b[3])
+        default: return nil
+        }
+    }
+
     /// Comme `proto::decode` côté montre : nil pour un message à ignorer.
     public static func decode(_ m: Data) -> Msg? {
         let b = [UInt8](m)
