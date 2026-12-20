@@ -19,7 +19,14 @@ jobs:
         run: xcodebuild -version && swift --version
 
       - name: Tests AskKit
-        run: swift test --package-path AskKit
+        # en cas d'échec, les lignes d'erreur deviennent des annotations (lisibles sans connexion par l'API publique)
+        run: |
+          set -o pipefail
+          swift test --package-path AskKit 2>&1 | tee test.log || {
+            grep -E "error:|Expectation failed|recorded an issue|failed after|Fatal" test.log | head -40 |
+              while IFS= read -r l; do echo "::error::${l:0:900}"; done
+            exit 1
+          }
 
       - name: Projet Xcode
         run: brew install xcodegen && xcodegen generate
