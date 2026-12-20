@@ -7,7 +7,7 @@ import Testing
 @Test func memoryMatchesThePythonReference() throws {
     let url = Bundle.module.url(forResource: "memory-cases", withExtension: "json")!
     let cases = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [[String: Any]]
-    #expect(cases.count >= 38)
+    #expect(cases.count >= 41)
     let store = tempStore()
     for (i, c) in cases.enumerated() {
         let (out, err) = store.run(c["input"] as! [String: Any])
@@ -29,4 +29,14 @@ import Testing
     #expect(store.files() == ["profil.md"])
     store.removeAll()
     #expect(store.files() == [])
+}
+
+@Test func fileNamesTypedInTheApp() {
+    #expect(MemoryStore.fileName(" Maths ") == "Maths.md")
+    #expect(MemoryStore.fileName("notes.txt") == "notes.txt")
+    #expect(MemoryStore.fileName("") == nil)
+    #expect(MemoryStore.fileName("a/b") == nil)
+    #expect(MemoryStore.fileName(".cache") == nil)
+    #expect(MemoryStore.fileName("100%") == nil)
+    #expect(MemoryStore.bytes("é") == 2)
 }

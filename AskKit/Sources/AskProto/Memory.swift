@@ -8,7 +8,6 @@ public struct MemoryStore: Sendable {
     public static let root = "/memories"
     public static let maxFile = 20_000
     public static let maxFiles = 100
-    static let viewMax = 16_000
 
     public let base: URL
 
@@ -147,8 +146,7 @@ public struct MemoryStore: Sendable {
             let n = String(i)
             return String(repeating: " ", count: max(0, 6 - n.count)) + n + "\t" + lines[i - 1]
         }.joined(separator: "\n")
-        let clipped = String(String.UnicodeScalarView(body.unicodeScalars.prefix(Self.viewMax)))
-        return ("Here's the content of \(path) with line numbers:\n\(clipped)", false)
+        return ("Here's the content of \(path) with line numbers:\n\(body)", false)
     }
 
     private func create(_ cmd: [String: Any]) throws -> (String, Bool) {
@@ -264,6 +262,20 @@ public struct MemoryStore: Sendable {
     public func save(_ text: String, as relative: String) -> Bool {
         !run(["command": "create", "path": Self.root + "/" + relative, "file_text": text]).isError
     }
+
+    /// Un nom de fichier saisi dans l'appli : « Maths » -> « Maths.md » ; nil s'il est refusé (dossier, caché,
+    /// caractères interdits).
+    public static func fileName(_ typed: String) -> String? {
+        var name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.contains("/"), !name.hasPrefix("."), !name.contains("\\"), !name.contains("%") else {
+            return nil
+        }
+        if !name.contains(".") { name += ".md" }
+        return name
+    }
+
+    /// Taille d'un texte telle que comptée par la limite d'un fichier.
+    public static func bytes(_ text: String) -> Int { text.utf8.count }
 
     public func remove(_ relative: String) {
         _ = run(["command": "delete", "path": Self.root + "/" + relative])
